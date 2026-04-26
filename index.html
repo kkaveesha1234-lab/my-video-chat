@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Video Chat</title>
+    <style>
+        body { background: #111; color: white; text-align: center; font-family: sans-serif; }
+        video { width: 45%; background: black; border-radius: 10px; margin: 10px; border: 2px solid #333; }
+    </style>
+</head>
+<body>
+    <h1>මගේ වීඩියෝ චැට් අඩවිය</h1>
+    <video id="local" autoplay muted playsinline></video>
+    <video id="remote" autoplay playsinline></video>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let localStream;
+        let peer;
+
+        async function start() {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+                document.getElementById('local').srcObject = localStream;
+
+                socket.on('match', data => {
+                    peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+                    localStream.getTracks().forEach(t => peer.addTrack(t, localStream));
+                    peer.ontrack = e => document.getElementById('remote').srcObject = e.streams[0];
+                    peer.onicecandidate = e => e.candidate && socket.emit('signal', { to: data.partnerId, signal: e.candidate });
+
+                    if (data.role === 'offer') {
+                        peer.createOffer().then(o => { peer.setLocalDescription(o); socket.emit('signal', { to: data.partnerId, signal: o }); });
+                    }
+
+                    socket.on('signal', async d => {
+                        if (d.signal.type === 'offer') {
+                            await peer.setRemoteDescription(new RTCSessionDescription(d.signal));
+                            let a = await peer.createAnswer();
+                            await peer.setLocalDescription(a);
+                            socket.emit('signal', { to: d.from, signal: a });
+                        } else if (d.signal.type === 'answer') {
+                            await peer.setRemoteDescription(new RTCSessionDescription(d.signal));
+                        } else {
+                            await peer.addIceCandidate(new RTCIceCandidate(d.signal));
+                        }
+                    });
+                });
+            } catch (err) { console.error("කැමරා අවුලක්:", err); }
+        }
+        start();
+    </script>
+</body>
+</html>
